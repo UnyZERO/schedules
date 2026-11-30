@@ -208,7 +208,7 @@ if(t.dataset.bg!==undefined&&t.files[0]){const fr=new FileReader();fr.onload=()=
 if(t.dataset.ex!==undefined&&t.value){S.exam=t.value;save()}if(t.dataset.m){S.road[t.dataset.m]=t.value;save()}});
 render();
 (function(){let L=0;try{L=+localStorage.getItem('unyzero_intro')||0}catch(e){}
-if(Date.now()-L<6e5)return;try{localStorage.setItem('unyzero_intro',Date.now())}catch(e){}
+if(Date.now()-L<3e4)return;try{localStorage.setItem('unyzero_intro',Date.now())}catch(e){}
 const src=document.querySelector('.side img');if(!src)return;
 const o=document.createElement('div');o.id='intro';o.innerHTML='<img src="'+src.src+'">';document.body.appendChild(o);
 const im=o.firstChild,tg=src.getBoundingClientRect(),vis=tg.width>0;src.style.visibility='hidden';
