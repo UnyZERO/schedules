@@ -1,6 +1,0 @@
-{
-  "name": "UnyZERO Schedules",
-  "description": "Offline-first installable schedule, syllabus, calendar, and study/personal planner matching UnyZERO Schedules.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
