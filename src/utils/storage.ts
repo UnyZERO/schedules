@@ -127,7 +127,7 @@ export const DEFAULT_CAL: CalendarState = {
 
 export const getDefaultState = (): ScheduleState => ({
   sub: 'Combined Maths',
-  exam: '2027-08-02',
+  exam: '2027-08-01',
   mode: 's',
   theme: 'dark',
   clockTz: 'Asia/Colombo',
