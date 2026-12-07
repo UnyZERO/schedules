@@ -603,7 +603,7 @@ export default function App() {
         const storedTime = m === 'p' ? s.etP : m === 'w' ? s.etW : s.etS;
         next.exam =
           storedDate ||
-          (m === 's' ? '2027-08-02' : `${new Date().getFullYear()}-12-31`);
+          (m === 's' ? '2027-08-01' : `${new Date().getFullYear()}-12-31`);
         next.et = storedTime || '';
         return next;
       });
