@@ -7,7 +7,9 @@ import {
   ensureSubjectNodes,
   findNode,
   getAllRoots,
+  getModeSubjects,
   getNodePercent,
+  hasNoSubjects,
   isNodeComplete,
   removeNode,
   safeUrl,
@@ -64,29 +66,19 @@ export const SyllabusView: React.FC<SyllabusViewProps> = ({
 
   const mutateRoots = (fn: (clonedSyl: Record<string, SyllabusNode[]>) => void) => {
     onUpdateState((prev) => {
+      if (hasNoSubjects(prev)) return prev;
       const clonedSyl: Record<string, SyllabusNode[]> = JSON.parse(
         JSON.stringify(prev.syl),
       );
       const next: ScheduleState = {...prev, syl: clonedSyl};
-      // Ensure initialized
-      ensureSubjectNodes(next, isCustomTree ? customKey : prev.sub);
-      if (!isCustomTree) {
-        ensureSubjectNodes(next, 'Physics');
-        ensureSubjectNodes(next, 'Chemistry');
-      }
+      getModeSubjects(next).forEach((sub) => ensureSubjectNodes(next, sub));
       fn(clonedSyl);
       return next;
     });
   };
 
   const getActiveRootsFromSyl = (syl: Record<string, SyllabusNode[]>) =>
-    isCustomTree
-      ? syl[customKey] || []
-      : [
-          ...(syl[state.sub] || []),
-          ...(syl['Physics'] || []),
-          ...(syl['Chemistry'] || []),
-        ];
+    getModeSubjects(state).flatMap((sub) => syl[sub] || []);
 
   const handleToggleTick = (id: string) => {
     mutateRoots((syl) => {
@@ -350,6 +342,14 @@ export const SyllabusView: React.FC<SyllabusViewProps> = ({
       </div>
     );
   };
+
+  if (hasNoSubjects(state)) {
+    return (
+      <div className="c mu">
+        විෂයයන් තෝරා නොමැත (None) — Syllabus අක්‍රීය කර ඇත.
+      </div>
+    );
+  }
 
   const visibleRoots = isFiltering ? roots.filter(nodeMatchesFilter) : roots;
 

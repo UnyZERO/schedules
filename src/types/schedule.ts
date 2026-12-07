@@ -1,5 +1,6 @@
 export type AppMode = 's' | 'p' | 'w';
-export type StudyStream = 'Combined Maths' | 'Biology';
+export type StudyStream = 'Combined Maths' | 'Biology' | 'None';
+export type ThemeMode = 'dark' | 'light';
 
 export type ViewId =
   | 'dash'
@@ -21,7 +22,11 @@ export type ViewId =
   | 'lnk'
   | 'cod'
   | 'flow'
-  | 'pad';
+  | 'pad'
+  | 'studio';
+
+export const PINNED_FIRST_VIEW: ViewId = 'dash';
+export const NON_REMOVABLE_VIEWS: ViewId[] = ['dash', 'bak', 'prof', 'contact'];
 
 export type DashboardWidgetKey =
   | 'd'
@@ -160,6 +165,17 @@ export interface CalBlock {
   tk?: string[];
 }
 
+export interface WeeklyTaskCard {
+  id: string;
+  title: string;
+  note?: string;
+  c: number; // -1 = none, 0..6 = PAL index
+  order: number;
+  hour?: number; // 0..23 optional time assignment
+  span?: number; // 1 or 2 hours
+  blockId?: string; // linked CalBlock.id in cal.days[dayKey]
+}
+
 export interface CalendarState {
   n: number;
   ws: number;
@@ -172,7 +188,9 @@ export interface CalendarState {
   m?: string;
   bgi?: string;
   bgc?: string;
+  wtView?: 'grid' | 'board';
   days: Record<string, CalBlock[]>;
+  boardDays?: Record<string, WeeklyTaskCard[]>;
 }
 
 export interface ProfileState {
@@ -184,6 +202,9 @@ export interface ProfileState {
   glow?: string;
   blur?: number;
   dark?: number;
+  darkLight?: number;
+  lightBright?: number;
+  lightGray?: number;
 }
 
 export type AlarmToneId = 'bell' | 'chime' | 'beep' | 'pulse' | 'custom' | 'off';
@@ -199,6 +220,9 @@ export interface ScheduleState {
   etS?: string;
   etW?: string;
   mode: AppMode;
+  theme?: ThemeMode;
+  customNavViews?: ViewId[];
+  customSubjects?: string[];
   clockTz?: string;
   alarmTone?: AlarmToneId;
   customAlarmAudio?: string;

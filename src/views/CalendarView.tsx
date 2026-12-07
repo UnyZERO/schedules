@@ -11,6 +11,7 @@ import {
   todaySL,
   uid,
 } from '../utils/storage';
+import {WeeklyTaskBoard} from '../components/WeeklyTaskBoard';
 
 interface CalendarViewProps {
   state: ScheduleState;
@@ -572,8 +573,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     for (let i = 0; i < 7; i++) {
       const src = addDays(weekStart, i);
       const dst = addDays(weekStart, i + 7);
-      if ((C.days[src] || []).length > 0) hasAnySrc = true;
-      if ((C.days[dst] || []).length > 0) hasAnyDst = true;
+      if (
+        (C.days[src] || []).length > 0 ||
+        (C.boardDays?.[src] || []).length > 0
+      ) {
+        hasAnySrc = true;
+      }
+      if (
+        (C.days[dst] || []).length > 0 ||
+        (C.boardDays?.[dst] || []).length > 0
+      ) {
+        hasAnyDst = true;
+      }
     }
     if (!hasAnySrc) {
       showCopyNotice('මෙම සතියේ Copy කිරීමට සටහන් නැත.');
@@ -589,21 +600,37 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
     onUpdateCal((prev) => {
       const nextDays = {...prev.days};
+      const nextBoardDays = {...(prev.boardDays || {})};
       for (let i = 0; i < 7; i++) {
         const src = addDays(weekStart, i);
         const dst = addDays(weekStart, i + 7);
         const list = prev.days[src] || [];
+        const boardList = prev.boardDays?.[src] || [];
+        const idMap = new Map<string, string>();
         if (list.length > 0) {
-          nextDays[dst] = list.map((b) => ({
-            ...b,
-            id: uid(),
-            tk: b.tk ? [...b.tk] : undefined,
-          }));
+          nextDays[dst] = list.map((b) => {
+            const newId = uid();
+            idMap.set(b.id, newId);
+            return {
+              ...b,
+              id: newId,
+              tk: b.tk ? [...b.tk] : undefined,
+            };
+          });
         } else {
           delete nextDays[dst];
         }
+        if (boardList.length > 0) {
+          nextBoardDays[dst] = boardList.map((card) => ({
+            ...card,
+            id: uid(),
+            blockId: card.blockId ? idMap.get(card.blockId) : undefined,
+          }));
+        } else {
+          delete nextBoardDays[dst];
+        }
       }
-      return {...prev, days: nextDays};
+      return {...prev, days: nextDays, boardDays: nextBoardDays};
     }, true);
     showCopyNotice(
       `✅ ${addDays(weekStart, 7)} → ${addDays(weekStart, 13)} සතියට Copy වුණා.`,
@@ -1149,6 +1176,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           7,
       ) + 1;
 
+    const wtMode: 'grid' | 'board' = C.wtView === 'board' ? 'board' : 'grid';
+    const activeTheme = state.theme === 'light' ? 'light' : 'dark';
+
     const gridCols: React.ReactNode[] = [
       <span key="corner" style={{gridRow: 1, gridColumn: 1}} />,
     ];
@@ -1156,7 +1186,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     for (let i = 0; i < 7; i++) {
       const k = addDays(s0, i);
       const w = new Date(k + 'T00:00:00').getDay();
-      const cov = rws(C.days[k] || []);
+      const dayBlocks = (C.days[k] || []).slice().sort((a, b) => a.s - b.s);
+      const cov = rws(dayBlocks);
       gridCols.push(
         <button
           key={`dh-${i}`}
@@ -1181,6 +1212,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           const hEnd = bk ? bk.e : re * u + u - 1;
           const slotKey = `${k}|${hStart}|${hEnd}`;
           const isSelected = selectedWeekSlots.includes(slotKey);
+          const rowBlocks = dayBlocks.filter(
+            (x) => Math.floor(x.s / u) === r,
+          );
+          const showMultiInBucket = u === 2 && rowBlocks.length > 1;
+
           gridCols.push(
             <button
               key={`tc-${i}-${r}`}
@@ -1190,13 +1226,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               style={{
                 gridRow: `${r + 2} / ${re + 3}`,
                 gridColumn: i + 2,
-                ...blockBackground(bk, C.fade),
+                ...(!showMultiInBucket ? blockBackground(bk, C.fade) : {}),
               }}
               onClick={() => toggleWeekSlot(slotKey)}
             >
               {isSelected && <span className="tc2-chk">✓</span>}
-              {bk ? (
+              {showMultiInBucket ? (
+                <div className="tc2-stack">
+                  {rowBlocks.map((item) => (
+                    <div
+                      key={item.id}
+                      className="tc2-mini"
+                      style={blockBackground(item, C.fade)}
+                    >
+                      <span className="tc2-hour-tag">{pad2(item.s)}:00</span>
+                      <b>{item.a || item.b}</b>
+                    </div>
+                  ))}
+                </div>
+              ) : bk ? (
                 <>
+                  {u === 2 && (bk.s % 2 === 1 || bk.s === bk.e) && (
+                    <span className="tc2-hour-tag">{pad2(bk.s)}:00</span>
+                  )}
                   <b>{bk.a}</b>
                   {bk.b ? <small>{bk.b}</small> : null}
                 </>
@@ -1229,7 +1281,34 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     return (
       <div className="cw" style={cwStyle}>
         <div className="cbar">
-          {renderTabs()}
+          <div className="wt-head-bar">
+            {renderTabs()}
+            <div
+              className="wt-mode-pill"
+              role="group"
+              aria-label="Time Table Style"
+            >
+              <button
+                type="button"
+                className={wtMode === 'grid' ? 'on' : ''}
+                onClick={() =>
+                  onUpdateCal((prev) => ({...prev, wtView: 'grid'}), false)
+                }
+              >
+                ⏱ Hourly
+              </button>
+              <button
+                type="button"
+                className={wtMode === 'board' ? 'on' : ''}
+                onClick={() =>
+                  onUpdateCal((prev) => ({...prev, wtView: 'board'}), false)
+                }
+              >
+                🗂 Task Board
+              </button>
+            </div>
+          </div>
+
           <div className="row">
             <button
               type="button"
@@ -1256,19 +1335,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             >
               මේ සතිය
             </button>
+            {wtMode === 'grid' && (
+              <button
+                type="button"
+                className="btn s"
+                title="00.00 ⇄ 00.00-01.00"
+                onClick={() =>
+                  onUpdateCal((prev) => ({...prev, tf: prev.tf ? 0 : 1}), true)
+                }
+              >
+                ⌚
+              </button>
+            )}
             <button
               type="button"
               className="btn s"
-              title="00.00 ⇄ 00.00-01.00"
-              onClick={() =>
-                onUpdateCal((prev) => ({...prev, tf: prev.tf ? 0 : 1}), true)
-              }
-            >
-              ⌚
-            </button>
-            <button
-              type="button"
-              className="btn s"
+              title="පැය 1 / පැය 2 කාල පරාස මාරු කරන්න"
               onClick={() =>
                 onUpdateCal(
                   (prev) => ({...prev, hu: prev.hu === 1 ? 2 : 1}),
@@ -1276,23 +1358,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 )
               }
             >
-              {u}h
+              {u}h Grid
             </button>
             <button
               type="button"
               className={selectedWeekSlots.length ? 'btn' : 'btn s'}
               title="ඊළඟ සතියට Copy කරන්න"
               onClick={() =>
-                selectedWeekSlots.length
+                selectedWeekSlots.length && wtMode === 'grid'
                   ? handleCopySelectedSlotsToNextWeek()
                   : handleCopyWeekToNextWeek(s0)
               }
             >
-              {selectedWeekSlots.length
+              {selectedWeekSlots.length && wtMode === 'grid'
                 ? `📋 Copy Selected (${selectedWeekSlots.length}) → ඊළඟ සතිය`
                 : '📋 Copy Week → ඊළඟ සතිය'}
             </button>
-            {selectedWeekSlots.length > 0 && (
+            {wtMode === 'grid' && selectedWeekSlots.length > 0 && (
               <>
                 <button
                   type="button"
@@ -1326,7 +1408,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             )}
             {renderBgAndHistoryControls(false)}
           </div>
-          {selectedWeekSlots.length > 0 && showWeekColorBar && (
+          {wtMode === 'grid' && selectedWeekSlots.length > 0 && showWeekColorBar && (
             <div className="row" style={{marginTop: 2}}>
               <span className="mu">වර්ණය:</span>
               {PAL.map((hex, ci) => (
@@ -1350,7 +1432,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           )}
           <div className="mu">
-            දවස ඇතුළට යාමට උඩ දිනය (උදා: Friday 12-04) ඔබන්න · Copy/වර්ණ සඳහා කොටු තෝරන්න
+            {wtMode === 'board'
+              ? isMobile
+                ? 'කාඩ් එක තට්ටු කර Edit/වෙලාව දමන්න · ඔබාගෙන ඉඳ උඩ/යට ඇද පිළිවෙල වෙනස් කරන්න'
+                : 'Double-Click කර Edit/වෙලාව දමන්න · ඔබාගෙන ඉඳ උඩ/යට ඇද පිළිවෙල වෙනස් කරන්න'
+              : 'දවස ඇතුළට යාමට උඩ දිනය (උදා: Friday 12-04) ඔබන්න · Copy/වර්ණ සඳහා කොටු තෝරන්න'}
           </div>
           {copyNotice && (
             <div className="mu" style={{color: 'var(--gn)'}}>
@@ -1358,17 +1444,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           )}
         </div>
-        <div
-          className="dg wg"
-          style={{
-            gridTemplateColumns: isMobile
-              ? '58px repeat(7, minmax(76px, 1fr))'
-              : '84px repeat(7, minmax(96px, 1fr))',
-            gridTemplateRows: `auto repeat(${n}, minmax(34px, 1fr))`,
-          }}
-        >
-          {gridCols}
-        </div>
+
+        {wtMode === 'board' ? (
+          <WeeklyTaskBoard
+            cal={C}
+            theme={activeTheme}
+            isMobile={isMobile}
+            weekStart={s0}
+            onUpdateCal={onUpdateCal}
+            onOpenDay={openDay}
+          />
+        ) : (
+          <div
+            className="dg wg"
+            style={{
+              gridTemplateColumns: isMobile
+                ? '58px repeat(7, minmax(76px, 1fr))'
+                : '84px repeat(7, minmax(96px, 1fr))',
+              gridTemplateRows: `auto repeat(${n}, minmax(34px, 1fr))`,
+            }}
+          >
+            {gridCols}
+          </div>
+        )}
       </div>
     );
   }

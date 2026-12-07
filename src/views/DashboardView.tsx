@@ -7,12 +7,13 @@ import {
   formatTimer,
   getAllRoots,
   getDueRevisions,
+  getModeSubjects,
   getNodePercent,
   getPaperAverage,
   getSriLankaCountdown,
-  getStorageStats,
   getWeeklyStudyMinutes,
   gradeFromPercent,
+  hasNoSubjects,
   isWidgetShown,
   pad2,
   todaySL,
@@ -34,9 +35,6 @@ interface DashboardViewProps {
   onUpdateTask: (id: string, patch: Partial<TaskItem>) => void;
   onMarkRevised: (nodeId: string) => void;
   onUpdateRoadmap: (month: string, text: string) => void;
-  onQuickBackupExport: () => void;
-  onOpenBackupReason: () => void;
-  onOpenMobileMenu: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -55,9 +53,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onUpdateTask,
   onMarkRevised,
   onUpdateRoadmap,
-  onQuickBackupExport,
-  onOpenBackupReason,
-  onOpenMobileMenu,
 }) => {
   const [quickTitle, setQuickTitle] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -74,6 +69,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const pm = state.mode === 'p';
   const pw = state.mode === 'w';
   const isGoalOrPro = pm || pw;
+  const noSubj = hasNoSubjects(state);
   const t = todaySL();
   const d = daysBetween(t, state.exam);
   const dv = getDueRevisions(state);
@@ -84,28 +80,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const activeScrCount = state.scr.filter((x) => !x.del).length;
 
   const showBlock = (k: DashboardWidgetKey) =>
-    isWidgetShown(state, k) && !(isGoalOrPro && (k === 'rev' || k === 'pap'));
+    isWidgetShown(state, k) &&
+    !(isGoalOrPro && (k === 'rev' || k === 'pap')) &&
+    !(noSubj && (k === 'syl' || k === 'rev'));
 
   const tl = state.tasks
     .filter((x) => !x.done && x.d <= t)
     .sort((a, b) => (a.d > b.d ? 1 : -1));
   const pl = state.pap.filter((x) => !x.del).slice(-5).reverse();
-
-  const totalItems =
-    state.tasks.length +
-    state.pap.length +
-    state.mis.length +
-    state.tri.length +
-    state.hab.length +
-    state.fin.length +
-    state.scr.length +
-    state.lnk.length +
-    state.cod.length +
-    state.pad.length;
-  const storageStats = getStorageStats();
-  const isStorageHigh = storageStats.percent >= 70;
-  const isBackupDue = !state.lb || Date.now() - state.lb > 30 * 864e5;
-  const needsBackup = totalItems > 0 && (isBackupDue || isStorageHigh);
+  const modeSubjects = getModeSubjects(state);
 
   const habitsToday = () => {
     const active = state.hab.filter((x) => !x.del);
@@ -137,16 +120,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <>
       <div className="hero">
-        {isMobile && (
-          <button
-            type="button"
-            className="hbtn hbt"
-            onClick={onOpenMobileMenu}
-            aria-label="Open menu"
-          >
-            ☰
-          </button>
-        )}
         <div className="hl">
           <div>
             <h1>
@@ -163,7 +136,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? 'Professional · Focus · Delivery'
                   : pm
                     ? 'Personal · Focus · Growth'
-                    : `A/L ${state.sub} · Physics · Chemistry · ඉලක්කය A`)}
+                    : noSubj
+                      ? 'Study · Focused Track'
+                      : `A/L ${modeSubjects.join(' · ')} · ඉලක්කය A`)}
               {P.year ? ` · ${P.year}` : ''}
             </div>
           </div>
@@ -178,81 +153,134 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {isMobile && <div className="c cdc">{renderCountdown()}</div>}
 
-      {needsBackup && (
-        <div className="c">
-          <div className="row sp" style={{marginBottom: 0, alignItems: 'center'}}>
-            <div style={{flex: '1 1 220px', minWidth: 0}}>
-              <div>
-                මසකට වරක් නව Backup version එක Download කරගන්න.
-                {isStorageHigh && (
-                  <span className="mu"> (Storage {storageStats.percent}% පිරී ඇත)</span>
-                )}
-              </div>
-              <div style={{marginTop: 3}}>
-                <button
-                  type="button"
-                  className="lnk-reason"
-                  onClick={onOpenBackupReason}
-                >
-                  හේතුව
-                </button>
-              </div>
-            </div>
+      {isMobile ? (
+        <div className="mob-smart-grid">
+          {showBlock('d') && (
             <button
               type="button"
-              className="btn s"
-              onClick={onQuickBackupExport}
+              className="c mob-smart-tile"
+              onClick={() => onNavigate('cal')}
             >
-              Export (.json)
+              <div className="mob-tile-head">
+                <span className="mu">{isGoalOrPro ? 'ඉලක්කයට' : 'විභාගයට'}</span>
+                <span className="mob-tile-go">↗</span>
+              </div>
+              <div className="mob-tile-val">{Math.max(d, 0)}</div>
+              <div className="mu">දවස් (සති {Math.ceil(Math.max(d, 0) / 7)})</div>
             </button>
-          </div>
+          )}
+          {showBlock('t') && (
+            <button
+              type="button"
+              className="c mob-smart-tile"
+              onClick={() => onNavigate(pw ? 'cal' : 'plan')}
+            >
+              <div className="mob-tile-head">
+                <span className="mu">අද / ප්‍රමාද ටාස්ක්</span>
+                <span className="mob-tile-go">↗</span>
+              </div>
+              <div className="mob-tile-val">{pend.length}</div>
+              <div className="mu">Planner වෙත →</div>
+            </button>
+          )}
+          {showBlock('s') && (
+            <button
+              type="button"
+              className="c mob-smart-tile"
+              onClick={() => onNavigate('tim')}
+            >
+              <div className="mob-tile-head">
+                <span className="mu">අද පාඩම් කාලය</span>
+                <span className="mob-tile-go">↗</span>
+              </div>
+              <div className="mob-tile-val">
+                {state.study[t] || 0}
+                <small>m</small>
+              </div>
+              <div className="mu">සතිය {getWeeklyStudyMinutes(state)} min</div>
+            </button>
+          )}
+          {showBlock('p') && (
+            <button
+              type="button"
+              className="c mob-smart-tile"
+              onClick={() =>
+                onNavigate(pw ? 'scr' : pm ? 'growth' : 'pap')
+              }
+            >
+              <div className="mob-tile-head">
+                <span className="mu">
+                  {pw ? 'Scripts' : pm ? 'අද පුරුදු' : 'Paper සාමාන්‍යය'}
+                </span>
+                <span className="mob-tile-go">↗</span>
+              </div>
+              <div className="mob-tile-val">
+                {pw
+                  ? activeScrCount
+                  : pm
+                    ? habitsToday()
+                    : av === null
+                      ? '–'
+                      : `${av}%`}
+              </div>
+              <div className="mu">
+                {pw
+                  ? 'Scripts විවෘත කරන්න'
+                  : pm
+                    ? 'Growth tracker'
+                    : av === null
+                      ? 'Papers එක් කරන්න'
+                      : `ශ්‍රේණිය ${gradeFromPercent(av)}`}
+              </div>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="g">
+          {showBlock('d') && (
+            <div className="c">
+              <div className="big">{Math.max(d, 0)}</div>
+              <div className="mu">
+                {isGoalOrPro ? 'ඉලක්කයට' : 'විභාගයට'} දවස් (සති{' '}
+                {Math.ceil(Math.max(d, 0) / 7)})
+              </div>
+            </div>
+          )}
+          {showBlock('t') && (
+            <div className="c">
+              <div className="big">{pend.length}</div>
+              <div className="mu">අද / ප්‍රමාද ටාස්ක්</div>
+            </div>
+          )}
+          {showBlock('s') && (
+            <div className="c">
+              <div className="big">
+                {state.study[t] || 0}
+                <small> min</small>
+              </div>
+              <div className="mu">
+                අද පාඩම් · සතිය {getWeeklyStudyMinutes(state)} min
+              </div>
+            </div>
+          )}
+          {showBlock('p') && (
+            <div className="c">
+              <div className="big">
+                {pw
+                  ? activeScrCount
+                  : pm
+                    ? habitsToday()
+                    : av === null
+                      ? '–'
+                      : `${av}% ${gradeFromPercent(av)}`}
+              </div>
+              <div className="mu">
+                {pw ? 'Scripts' : pm ? 'අද පුරුදු' : 'Past paper සාමාන්‍යය'}
+              </div>
+            </div>
+          )}
         </div>
       )}
-
-      <div className="g">
-        {showBlock('d') && (
-          <div className="c">
-            <div className="big">{Math.max(d, 0)}</div>
-            <div className="mu">
-              {isGoalOrPro ? 'ඉලක්කයට' : 'විභාගයට'} දවස් (සති{' '}
-              {Math.ceil(Math.max(d, 0) / 7)})
-            </div>
-          </div>
-        )}
-        {showBlock('t') && (
-          <div className="c">
-            <div className="big">{pend.length}</div>
-            <div className="mu">අද / ප්‍රමාද ටාස්ක්</div>
-          </div>
-        )}
-        {showBlock('s') && (
-          <div className="c">
-            <div className="big">
-              {state.study[t] || 0}
-              <small> min</small>
-            </div>
-            <div className="mu">
-              අද පාඩම් · සතිය {getWeeklyStudyMinutes(state)} min
-            </div>
-          </div>
-        )}
-        {showBlock('p') && (
-          <div className="c">
-            <div className="big">
-              {pw
-                ? activeScrCount
-                : pm
-                  ? habitsToday()
-                  : av === null
-                    ? '–'
-                    : `${av}% ${gradeFromPercent(av)}`}
-            </div>
-            <div className="mu">
-              {pw ? 'Scripts' : pm ? 'අද පුරුදු' : 'Past paper සාමාන්‍යය'}
-            </div>
-          </div>
-        )}
-      </div>
 
       {showBlock('syl') && (
         <div className="c">

@@ -1,9 +1,13 @@
 import {
   CalendarState,
   DashboardWidgetKey,
+  MODE_REGISTRY,
+  NON_REMOVABLE_VIEWS,
+  PINNED_FIRST_VIEW,
   ScheduleState,
   StudyStream,
   SyllabusNode,
+  ViewId,
 } from '../types/schedule';
 
 export const STORAGE_KEY = 'unyzero_v1';
@@ -66,6 +70,47 @@ export function triggerBlobDownload(filename: string, blob: Blob): void {
 export const gradeFromPercent = (p: number): string =>
   p >= 75 ? 'A' : p >= 65 ? 'B' : p >= 50 ? 'C' : p >= 40 ? 'S' : 'F';
 
+const VALID_NAV_VIEWS = new Set<ViewId>([
+  'dash',
+  'scr',
+  'lnk',
+  'cod',
+  'cal',
+  'syl',
+  'growth',
+  'flow',
+  'pad',
+  'plan',
+  'pap',
+  'vault',
+  'mis',
+  'tri',
+  'tim',
+  'road',
+  'bak',
+  'how',
+  'prof',
+  'contact',
+]);
+
+export function enforceNavViews(views?: ViewId[]): ViewId[] {
+  const seen = new Set<ViewId>([PINNED_FIRST_VIEW]);
+  const out: ViewId[] = [PINNED_FIRST_VIEW];
+  (views || []).forEach((v) => {
+    if (v !== 'studio' && VALID_NAV_VIEWS.has(v) && !seen.has(v)) {
+      seen.add(v);
+      out.push(v);
+    }
+  });
+  NON_REMOVABLE_VIEWS.forEach((req) => {
+    if (!seen.has(req)) {
+      seen.add(req);
+      out.push(req);
+    }
+  });
+  return out;
+}
+
 export const DEFAULT_CAL: CalendarState = {
   n: 1,
   ws: 1,
@@ -75,13 +120,16 @@ export const DEFAULT_CAL: CalendarState = {
   hb: 'Class',
   fade: 1,
   hu: 2,
+  wtView: 'grid',
   days: {},
+  boardDays: {},
 };
 
 export const getDefaultState = (): ScheduleState => ({
   sub: 'Combined Maths',
   exam: '2027-08-02',
   mode: 's',
+  theme: 'dark',
   clockTz: 'Asia/Colombo',
   alarmTone: 'bell',
   tasks: [],
@@ -99,7 +147,7 @@ export const getDefaultState = (): ScheduleState => ({
   study: {},
   syl: {},
   road: {},
-  cal: {...DEFAULT_CAL, days: {}},
+  cal: {...DEFAULT_CAL, days: {}, boardDays: {}},
   prof: {},
   dash: {},
 });
@@ -109,12 +157,15 @@ export function normalizeState(raw: Partial<ScheduleState>): ScheduleState {
   const merged: ScheduleState = {
     ...def,
     ...raw,
+    theme: raw.theme === 'light' ? 'light' : 'dark',
     cal: {
       ...DEFAULT_CAL,
       ...(raw.cal || {}),
       ha: !raw.cal?.ha || raw.cal.ha === 'කාර්යය' ? 'Works' : raw.cal.ha,
       hb: !raw.cal?.hb || raw.cal.hb === 'සටහන' ? 'Class' : raw.cal.hb,
+      wtView: raw.cal?.wtView === 'board' ? 'board' : 'grid',
       days: {...((raw.cal && raw.cal.days) || {})},
+      boardDays: {...((raw.cal && raw.cal.boardDays) || {})},
     },
     prof: {...(raw.prof || {})},
     dash: {...(raw.dash || {})},
@@ -137,11 +188,28 @@ export function normalizeState(raw: Partial<ScheduleState>): ScheduleState {
     syl: raw.syl || {},
     road: raw.road || {},
   };
-  if (!['Combined Maths', 'Biology'].includes(merged.sub)) {
+  if (!['Combined Maths', 'Biology', 'None'].includes(merged.sub)) {
     merged.sub = 'Combined Maths';
   }
   if (merged.mode !== 's' && merged.mode !== 'p' && merged.mode !== 'w') {
     merged.mode = 's';
+  }
+  if (Array.isArray(raw.customSubjects) && raw.customSubjects.length > 0) {
+    merged.customSubjects = Array.from(
+      new Set(raw.customSubjects.map((s) => String(s).trim()).filter(Boolean)),
+    );
+  } else {
+    delete merged.customSubjects;
+  }
+  if (Array.isArray(raw.customNavViews) && raw.customNavViews.length > 0) {
+    merged.customNavViews = enforceNavViews(raw.customNavViews);
+  } else {
+    delete merged.customNavViews;
+  }
+  const activeModeDef =
+    MODE_REGISTRY.find((m) => m.id === merged.mode) || MODE_REGISTRY[0];
+  if (merged.customNavViews && merged.customNavViews.length === 0) {
+    merged.customNavViews = enforceNavViews(activeModeDef.navViews);
   }
   (['Chemistry', 'Biology', 'Combined Maths'] as const).forEach((sub) => {
     if (merged.syl[sub] && isUntouchedPlaceholderTree(sub, merged.syl[sub])) {
@@ -392,12 +460,20 @@ export const createTree = (
   })),
 });
 
-export const getModeSubjects = (state: ScheduleState): string[] =>
-  state.mode === 'w'
-    ? ['Work']
-    : state.mode === 'p'
-      ? ['Personal']
-      : [state.sub, 'Physics', 'Chemistry'];
+export const hasNoSubjects = (state: ScheduleState): boolean =>
+  state.mode === 's' &&
+  (state.sub === 'None' ||
+    (Array.isArray(state.customSubjects) && state.customSubjects.length === 0));
+
+export const getModeSubjects = (state: ScheduleState): string[] => {
+  if (state.mode === 'w') return ['Work'];
+  if (state.mode === 'p') return ['Personal'];
+  if (hasNoSubjects(state)) return [];
+  if (state.customSubjects && state.customSubjects.length > 0) {
+    return state.customSubjects;
+  }
+  return [state.sub, 'Physics', 'Chemistry'];
+};
 
 export function ensureSubjectNodes(
   state: ScheduleState,
@@ -601,7 +677,7 @@ export const STATUS_COLORS = [
   'var(--rd)',
 ];
 
-export const STUDY_STREAMS: StudyStream[] = ['Combined Maths', 'Biology'];
+export const STUDY_STREAMS: StudyStream[] = ['Combined Maths', 'Biology', 'None'];
 
 export function parseYouTubeUrl(u: string): {listId?: string; videoId?: string} {
   const listId = (u.match(/[?&]list=([\w-]+)/) || [])[1];
@@ -672,6 +748,35 @@ export function getStorageStats(): {
   }
   const percent = Math.min(100, Math.round((usedBytes / quotaBytes) * 100));
   return {usedBytes, quotaBytes, percent};
+}
+
+export function getBackupReminderStatus(state: ScheduleState): {
+  needsBackup: boolean;
+  isStorageHigh: boolean;
+  isBackupDue: boolean;
+  storagePercent: number;
+} {
+  const totalItems =
+    state.tasks.length +
+    state.pap.length +
+    state.mis.length +
+    state.tri.length +
+    state.hab.length +
+    state.fin.length +
+    state.scr.length +
+    state.lnk.length +
+    state.cod.length +
+    state.pad.length;
+  const storageStats = getStorageStats();
+  const isStorageHigh = storageStats.percent >= 70;
+  const isBackupDue = !state.lb || Date.now() - state.lb > 30 * 864e5;
+  const needsBackup = totalItems > 0 && (isBackupDue || isStorageHigh);
+  return {
+    needsBackup,
+    isStorageHigh,
+    isBackupDue,
+    storagePercent: storageStats.percent,
+  };
 }
 
 export function triggerJsonBackupDownload(state: ScheduleState): string {

@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {CodeSnippet, ScheduleState} from '../types/schedule';
 import {todaySL, triggerBlobDownload, uid} from '../utils/storage';
 
@@ -24,6 +25,9 @@ export const CodeView: React.FC<CodeViewProps> = ({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [fullscreenPane, setFullscreenPane] = useState<'edit' | 'preview' | null>(
+    null,
+  );
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const gutterRef = useRef<HTMLDivElement | null>(null);
@@ -66,6 +70,17 @@ export const CodeView: React.FC<CodeViewProps> = ({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!fullscreenPane) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFullscreenPane(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenPane]);
 
   const lineCount = useMemo(() => Math.max(1, code.split('\n').length), [code]);
   const lineNumbers = useMemo(
@@ -273,6 +288,18 @@ export const CodeView: React.FC<CodeViewProps> = ({
           <button
             type="button"
             className="btn s"
+            title={
+              preview
+                ? 'Preview Fullscreen කරන්න'
+                : 'Code Editor Fullscreen කරන්න'
+            }
+            onClick={() => setFullscreenPane(preview ? 'preview' : 'edit')}
+          >
+            ⛶ {preview ? 'Preview Full' : 'Editor Full'}
+          </button>
+          <button
+            type="button"
+            className="btn s"
             onClick={() => fileInputRef.current?.click()}
           >
             📂 Open
@@ -344,54 +371,147 @@ export const CodeView: React.FC<CodeViewProps> = ({
           )}
         </div>
 
-        <div
-          className="cw2"
-          id="cwx"
-          style={preview ? {display: 'none'} : undefined}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            const file = e.dataTransfer.files?.[0];
-            if (file) handleLoadFile(file);
-          }}
-        >
-          <div id="ln" ref={gutterRef}>
-            {lineNumbers}
-          </div>
-          <textarea
-            id="cta"
-            ref={textareaRef}
-            wrap="off"
-            spellCheck={false}
-            value={code}
-            onChange={(e) => {
-              const next = e.target.value;
-              setCode(next);
-              scheduleDraftPersist(name, next);
-            }}
-            onScroll={() => {
-              if (gutterRef.current && textareaRef.current) {
-                gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-              }
-            }}
-            onKeyDown={handleEditorKeyDown}
-          />
-        </div>
+        {fullscreenPane === null && (
+          <>
+            <div
+              className="cw2"
+              id="cwx"
+              style={preview ? {display: 'none'} : undefined}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files?.[0];
+                if (file) handleLoadFile(file);
+              }}
+            >
+              <div id="ln" ref={gutterRef}>
+                {lineNumbers}
+              </div>
+              <textarea
+                id="cta"
+                ref={textareaRef}
+                wrap="off"
+                spellCheck={false}
+                value={code}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setCode(next);
+                  scheduleDraftPersist(name, next);
+                }}
+                onScroll={() => {
+                  if (gutterRef.current && textareaRef.current) {
+                    gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+                  }
+                }}
+                onKeyDown={handleEditorKeyDown}
+              />
+            </div>
 
-        {preview && (
-          <iframe
-            id="cpf"
-            title="Code Preview"
-            sandbox="allow-scripts allow-forms allow-popups"
-            srcDoc={code}
-            className="code-preview-frame"
-          />
+            {preview && (
+              <iframe
+                id="cpf"
+                title="Code Preview"
+                sandbox="allow-scripts allow-forms allow-popups"
+                srcDoc={code}
+                className="code-preview-frame"
+              />
+            )}
+          </>
         )}
 
         <div className="mu" style={{marginTop: 6, fontSize: 12}}>
           ෆයිල් එක මෙතනට drag &amp; drop කරන්න · Ctrl+S = save · Ctrl+F = find · Tab = indent
         </div>
       </div>
+
+      {fullscreenPane !== null &&
+        createPortal(
+          <div className="code-full-overlay" role="dialog" aria-label="Code Fullscreen">
+            <div className="code-full-bar">
+              <b className="code-full-title">
+                💻 {name || 'untitled'}.html —{' '}
+                {fullscreenPane === 'preview' ? 'Live Preview' : 'Code Editor'}
+              </b>
+              <div className="code-full-actions">
+                <button
+                  type="button"
+                  className={fullscreenPane === 'edit' ? 'btn' : 'btn s'}
+                  onClick={() => {
+                    setPreview(false);
+                    setFullscreenPane('edit');
+                  }}
+                >
+                  ✎ Editor
+                </button>
+                <button
+                  type="button"
+                  className={fullscreenPane === 'preview' ? 'btn' : 'btn s'}
+                  onClick={() => {
+                    setPreview(true);
+                    setFullscreenPane('preview');
+                  }}
+                >
+                  👁 Preview
+                </button>
+                <button type="button" className="btn s" onClick={handleSaveSnippet}>
+                  {savedNotice ? '✔ Saved' : '💾 Save'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setFullscreenPane(null)}
+                >
+                  ✕ Exit
+                </button>
+              </div>
+            </div>
+
+            <div className="code-full-body">
+              {fullscreenPane === 'edit' ? (
+                <div
+                  className="cw2 is-full"
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) handleLoadFile(file);
+                  }}
+                >
+                  <div id="ln" ref={gutterRef}>
+                    {lineNumbers}
+                  </div>
+                  <textarea
+                    id="cta"
+                    ref={textareaRef}
+                    wrap="off"
+                    spellCheck={false}
+                    value={code}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCode(next);
+                      scheduleDraftPersist(name, next);
+                    }}
+                    onScroll={() => {
+                      if (gutterRef.current && textareaRef.current) {
+                        gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+                      }
+                    }}
+                    onKeyDown={handleEditorKeyDown}
+                  />
+                </div>
+              ) : (
+                <iframe
+                  id="cpf"
+                  title="Code Preview Fullscreen"
+                  sandbox="allow-scripts allow-forms allow-popups"
+                  srcDoc={code}
+                  className="code-preview-frame is-full"
+                />
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       <div className="c">
         <h2>Saved</h2>

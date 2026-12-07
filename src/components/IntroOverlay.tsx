@@ -1,16 +1,17 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {INTRO_KEY} from '../utils/storage';
+import {ThemeMode} from '../types/schedule';
 
 interface IntroOverlayProps {
   triggerKey: number;
-  force: boolean;
+  force?: boolean;
+  theme?: ThemeMode;
   onMidpoint?: () => void;
   onComplete: () => void;
 }
 
 export const IntroOverlay: React.FC<IntroOverlayProps> = ({
   triggerKey,
-  force,
+  theme = 'dark',
   onMidpoint,
   onComplete,
 }) => {
@@ -26,24 +27,6 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
 
   useEffect(() => {
     if (triggerKey === 0) return;
-    if (!force) {
-      let last = 0;
-      try {
-        last = Number(localStorage.getItem(INTRO_KEY) || 0);
-      } catch {
-        last = 0;
-      }
-      if (Date.now() - last < 6e5) {
-        onMidRef.current?.();
-        onDoneRef.current();
-        return;
-      }
-      try {
-        localStorage.setItem(INTRO_KEY, String(Date.now()));
-      } catch {
-        // ignore
-      }
-    }
 
     const sideLogo = document.querySelector('#lg img') as HTMLImageElement | null;
     if (!sideLogo) {
@@ -98,24 +81,35 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
       clearTimeout(tEnd);
       sideLogo.style.visibility = '';
     };
-  }, [triggerKey, force]);
+  }, [triggerKey]);
 
   if (!visible) return null;
+
+  const isLight = theme === 'light';
+  const logoFile = isLight ? 'unyzero-logo-black.png' : 'unyzero-logo.png';
 
   return (
     <div
       id="intro"
       style={{
-        background: phase === 'fly' ? 'transparent' : '#050507',
+        background:
+          phase === 'fly'
+            ? 'transparent'
+            : isLight
+              ? 'var(--bg, #d6dbe3)'
+              : '#050507',
         pointerEvents: phase === 'fly' ? 'none' : 'auto',
       }}
     >
       <img
         ref={imgRef}
-        src={`${import.meta.env.BASE_URL}unyzero-logo.png`}
+        src={`${import.meta.env.BASE_URL}${logoFile}`}
         alt="UnyZERO"
-        style={
-          phase === 'init'
+        style={{
+          filter: isLight
+            ? 'drop-shadow(0 8px 20px rgba(15, 23, 42, 0.16))'
+            : undefined,
+          ...(phase === 'init'
             ? {opacity: 0, transform: 'scale(0.6)'}
             : phase === 'in'
               ? {opacity: 1, transform: 'scale(1)'}
@@ -124,8 +118,8 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
                   transform: flyTransform,
                   transition:
                     'transform 1.1s cubic-bezier(.65,0,.25,1), opacity .8s ease',
-                }
-        }
+                }),
+        }}
       />
     </div>
   );

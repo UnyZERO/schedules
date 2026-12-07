@@ -1,11 +1,11 @@
 import React, {useState} from 'react';
+import {MonthlyBackupBanner} from '../components/MonthlyBackupBanner';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   AppMode,
   DashboardWidgetKey,
   ScheduleState,
-  StudyStream,
 } from '../types/schedule';
 import {
   compressImageFile,
@@ -13,8 +13,8 @@ import {
   getLeaves,
   getPaperAverage,
   gradeFromPercent,
+  hasNoSubjects,
   isWidgetShown,
-  STUDY_STREAMS,
   WIDGET_LABELS,
 } from '../utils/storage';
 
@@ -268,22 +268,28 @@ export const HowToUseView: React.FC<HowToUseViewProps> = ({
 
 interface ProfileViewProps {
   state: ScheduleState;
-  onOpenSwitch: () => void;
-  onChangeStream: (s: StudyStream) => void;
+  onOpenStudio: () => void;
+  onToggleTheme: () => void;
   onUpdateProfileState: (updater: (prev: ScheduleState) => ScheduleState) => void;
   onToggleWidget: (k: DashboardWidgetKey) => void;
+  onQuickBackupExport: () => void;
+  onOpenBackupReason: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   state,
-  onOpenSwitch,
-  onChangeStream,
+  onOpenStudio,
+  onToggleTheme,
   onUpdateProfileState,
   onToggleWidget,
+  onQuickBackupExport,
+  onOpenBackupReason,
 }) => {
   const pm = state.mode === 'p';
   const pw = state.mode === 'w';
   const isGoalOrPro = pm || pw;
+  const noSubj = hasNoSubjects(state);
+  const isLight = state.theme === 'light';
   const P = state.prof;
   const activePapers = state.pap.filter((x) => !x.del);
   const activeScripts = state.scr.filter((x) => !x.del);
@@ -366,35 +372,124 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <h1>Edit Profile</h1>
 
       <div className="c">
-        <h2>Version</h2>
-        <div className="row">
-          <b>
-            {pw
-              ? '💼 For Professionals'
-              : pm
-                ? '🧑‍💼 For Personal Works'
-                : '📚 For Study Works'}
-          </b>
-          <button type="button" className="sw" onClick={onOpenSwitch}>
-            ⇄ Switch
+        <h2>Theme &amp; UnyZERO Studio</h2>
+        <div className="row" style={{marginBottom: isLight ? 10 : 0}}>
+          <button type="button" className="sw" onClick={onOpenStudio}>
+            ✦ UnyZERO Studio
+          </button>
+          <button type="button" className="btn s" onClick={onToggleTheme}>
+            {isLight ? '🌙 Dark Mode' : '☀ Silver Light'}
           </button>
         </div>
-        {!isGoalOrPro && (
-          <div className="row">
-            <span className="mu">Stream</span>
-            <select
-              value={state.sub}
-              onChange={(e) => onChangeStream(e.target.value as StudyStream)}
-            >
-              {STUDY_STREAMS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+
+        {isLight && (
+          <div className="light-tune-box">
+            <div className="row sp" style={{marginBottom: 6}}>
+              <span className="mu" style={{fontWeight: 600}}>
+                ☀ Light Theme පෙනුම සකසන්න (White / Silver-Gray)
+              </span>
+              <button
+                type="button"
+                className="rs"
+                style={{padding: '2px 6px', fontSize: 12}}
+                onClick={() =>
+                  onUpdateProfileState((prev) => {
+                    const copy = {...prev.prof};
+                    delete copy.lightBright;
+                    delete copy.lightGray;
+                    return {...prev, prof: copy};
+                  })
+                }
+              >
+                ↺ Default
+              </button>
+            </div>
+            <div className="row" style={{marginBottom: 8}}>
+              {[
+                {label: 'Soft Silver', b: 35, g: 60},
+                {label: 'Crisp White', b: 96, g: 4},
+                {label: 'Cool Ash', b: 18, g: 88},
+              ].map((preset) => {
+                const curB = P.lightBright ?? 35;
+                const curG = P.lightGray ?? 60;
+                const active =
+                  Math.abs(curB - preset.b) <= 3 &&
+                  Math.abs(curG - preset.g) <= 3;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={active ? 'btn' : 'btn s'}
+                    style={{padding: '4px 10px', fontSize: 12}}
+                    onClick={() =>
+                      onUpdateProfileState((prev) => ({
+                        ...prev,
+                        prof: {
+                          ...prev.prof,
+                          lightBright: preset.b,
+                          lightGray: preset.g,
+                        },
+                      }))
+                    }
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="row" style={{marginBottom: 6}}>
+              <span className="mu" style={{width: 112, fontSize: 12.5}}>
+                සුදු බ්‍රයිට්නස්
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={P.lightBright ?? 35}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  onUpdateProfileState((prev) => ({
+                    ...prev,
+                    prof: {...prev.prof, lightBright: val},
+                  }));
+                }}
+                style={{flex: 1}}
+              />
+              <b style={{minWidth: 28, textAlign: 'right'}}>
+                {P.lightBright ?? 35}
+              </b>
+            </div>
+            <div className="row" style={{marginBottom: 0}}>
+              <span className="mu" style={{width: 112, fontSize: 12.5}}>
+                අළු පැහැති ගතිය
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={P.lightGray ?? 60}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  onUpdateProfileState((prev) => ({
+                    ...prev,
+                    prof: {...prev.prof, lightGray: val},
+                  }));
+                }}
+                style={{flex: 1}}
+              />
+              <b style={{minWidth: 28, textAlign: 'right'}}>
+                {P.lightGray ?? 60}
+              </b>
+            </div>
           </div>
         )}
       </div>
+
+      <MonthlyBackupBanner
+        state={state}
+        onQuickExport={onQuickBackupExport}
+        onOpenBackupReason={onOpenBackupReason}
+      />
 
       <div className="c">
         <h2>ඔයාගේ විස්තර</h2>
@@ -456,7 +551,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               ? 'Professional · Focus · Delivery'
               : pm
                 ? 'Personal · Focus · Growth'
-                : `A/L ${state.sub} · ඉලක්කය A`
+                : noSubj
+                  ? 'Study · Focused Track'
+                  : `A/L ${state.sub} · ඉලක්කය A`
           }
           style={{width: '100%', marginBottom: 8}}
         />
@@ -562,9 +659,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <h2>ප්‍රගති සාරාංශය</h2>
         <div className="g">
           <div className="c">
-            <div className="big">{sp}%</div>
+            <div className="big">{noSubj ? '–' : `${sp}%`}</div>
             <div className="mu">
-              {pw ? 'Work (සමස්ත)' : pm ? 'ඉලක්ක (සමස්ත)' : 'සිලබස් (විෂය 3ම)'}
+              {pw
+                ? 'Work (සමස්ත)'
+                : pm
+                  ? 'ඉලක්ක (සමස්ත)'
+                  : noSubj
+                    ? 'විෂයයන් නොමැත (None)'
+                    : 'සිලබස් ප්‍රගතිය'}
             </div>
           </div>
           {pw ? (
@@ -626,8 +729,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       <div className="c">
         <h2>Dashboard එකේ පෙන්වන දේවල්</h2>
-        {(Object.entries(WIDGET_LABELS) as Array<[DashboardWidgetKey, string]>).map(
-          ([k, label]) => {
+        {(Object.entries(WIDGET_LABELS) as Array<[DashboardWidgetKey, string]>)
+          .filter(([k]) => !(noSubj && (k === 'syl' || k === 'rev')))
+          .map(([k, label]) => {
             const active = isWidgetShown(state, k);
             return (
               <div key={k} className="it">
@@ -644,8 +748,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </button>
               </div>
             );
-          },
-        )}
+          })}
         <p className="mu">
           හැම section එකකම උඩ තියෙන 📍 බොත්තමෙනුත් Dashboard එකට
           ගන්න/ඉවත් කරන්න පුළුවන්.
@@ -670,27 +773,79 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }}
             style={{flex: 1}}
           />
-          <b>{P.blur || 0}</b>
+          <b style={{minWidth: 32, textAlign: 'right'}}>{P.blur || 0}</b>
         </div>
-        <div className="row">
-          <span style={{width: 60}}>Dark</span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={P.dark ?? 50}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              onUpdateProfileState((prev) => ({
-                ...prev,
-                prof: {...prev.prof, dark: val},
-              }));
-            }}
-            style={{flex: 1}}
-          />
-          <b>{P.dark ?? 50}</b>
+        <div className="row" style={{alignItems: 'flex-start'}}>
+          <span style={{width: 60, paddingTop: 4}}>Dark</span>
+          <div className="bg-dark-slider-wrap">
+            <input
+              type="range"
+              min="0"
+              max="100"
+              list={isLight ? 'light-dark-detent' : undefined}
+              value={isLight ? P.darkLight ?? 0 : P.dark ?? 50}
+              onChange={(e) => {
+                const rawVal = Number(e.target.value);
+                if (isLight) {
+                  const prevVal = P.darkLight ?? 0;
+                  let nextVal = rawVal;
+                  if (prevVal !== 50 && Math.abs(rawVal - 50) <= 2) {
+                    nextVal = 50;
+                  }
+                  onUpdateProfileState((prev) => ({
+                    ...prev,
+                    prof: {...prev.prof, darkLight: nextVal},
+                  }));
+                } else {
+                  onUpdateProfileState((prev) => ({
+                    ...prev,
+                    prof: {...prev.prof, dark: rawVal},
+                  }));
+                }
+              }}
+              style={{width: '100%'}}
+            />
+            {isLight && (
+              <>
+                <datalist id="light-dark-detent">
+                  <option value="0" />
+                  <option value="50" />
+                  <option value="100" />
+                </datalist>
+                <div className="bg-detent-bar">
+                  <button
+                    type="button"
+                    className="bg-detent-mark"
+                    title="Normal Photo Look (50)"
+                    onClick={() =>
+                      onUpdateProfileState((prev) => ({
+                        ...prev,
+                        prof: {...prev.prof, darkLight: 50},
+                      }))
+                    }
+                  >
+                    <span className="bg-detent-tick" />
+                    <span
+                      className={`bg-detent-lbl${
+                        (P.darkLight ?? 0) === 50 ? ' on' : ''
+                      }`}
+                    >
+                      50 · Normal
+                    </span>
+                  </button>
+                  <div className="bg-detent-ends">
+                    <span>0 · Bright</span>
+                    <span>100 · Dark</span>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          <b style={{minWidth: 32, textAlign: 'right', paddingTop: 3}}>
+            {isLight ? P.darkLight ?? 0 : P.dark ?? 50}
+          </b>
         </div>
-        <div className="row">
+        <div className="row" style={{marginBottom: 0}}>
           <button
             type="button"
             className="rs"
@@ -700,6 +855,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 const copy = {...prev.prof};
                 delete copy.blur;
                 delete copy.dark;
+                delete copy.darkLight;
                 return {...prev, prof: copy};
               });
             }}

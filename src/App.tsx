@@ -1,6 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {IntroOverlay} from './components/IntroOverlay';
-import {ModeSwitchModal} from './components/ModeSwitchModal';
 import {
   YouTubeMiniPlayer,
   YTPlayerInstance,
@@ -18,13 +17,15 @@ import {
   MODE_REGISTRY,
   PaperItem,
   ScheduleState,
-  StudyStream,
   TaskItem,
+  ThemeMode,
   TrickItem,
   ViewId,
 } from './types/schedule';
 import {playAlarmTone} from './utils/sound';
 import {
+  enforceNavViews,
+  hasNoSubjects,
   isWidgetShown,
   loadState,
   requestPersistentStorage,
@@ -50,6 +51,7 @@ import {ProjectFlowView} from './views/ProjectFlowView';
 import {BackupView, RoadmapView} from './views/RoadmapBackupViews';
 import {ScratchpadView} from './views/ScratchpadView';
 import {ScriptsView} from './views/ScriptsView';
+import {StudioView} from './views/StudioView';
 import {StudyVaultView} from './views/StudyVaultView';
 import {SyllabusView} from './views/SyllabusView';
 import {TimerView} from './views/TimerView';
@@ -89,12 +91,32 @@ const NON_TEXT_INPUT_TYPES = new Set([
   'reset',
 ]);
 
+function hslToRgbTuple(h: number, s: number, l: number): [number, number, number] {
+  const sn = s / 100;
+  const ln = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sn * Math.min(ln, 1 - ln);
+  const f = (n: number) =>
+    ln - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [
+    Math.round(f(0) * 255),
+    Math.round(f(8) * 255),
+    Math.round(f(4) * 255),
+  ];
+}
+
+function rgbTupleToHex(rgb: [number, number, number]): string {
+  return (
+    '#' +
+    rgb.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')
+  );
+}
+
 export default function App() {
   const [state, setState] = useState<ScheduleState>(() => loadState());
   const [view, setView] = useState<ViewId>('dash');
   const [navOpen, setNavOpen] = useState(false);
   const [hoverNav, setHoverNav] = useState<ViewId | null>(null);
-  const [switchOpen, setSwitchOpen] = useState(false);
   const [activeScriptId, setActiveScriptId] = useState<string | null>(null);
   const [activeCodeId, setActiveCodeId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(() =>
@@ -291,10 +313,16 @@ export default function App() {
   const bgRef = useRef<HTMLDivElement | null>(null);
   const bg2Ref = useRef<HTMLDivElement | null>(null);
   const mobileDragRef = useRef<{y: number; moved: boolean} | null>(null);
+  const navOpenedAtRef = useRef<number>(0);
+  const navElRef = useRef<HTMLElement | null>(null);
+  const navSpringInnerRef = useRef<HTMLDivElement | null>(null);
+  const navTouchStartRef = useRef<{y: number; edge: 'top' | 'bottom' | null} | null>(null);
+  const [navBoundHint, setNavBoundHint] = useState<'top' | 'bottom' | null>(null);
   const stateRef = useRef<ScheduleState>(state);
   const timerFinishedRef = useRef(false);
 
   stateRef.current = state;
+  const activeTheme: ThemeMode = state.theme === 'light' ? 'light' : 'dark';
 
   useEffect(() => {
     requestPersistentStorage();
@@ -323,11 +351,15 @@ export default function App() {
     };
   }, []);
 
-  // Apply CSS custom properties for profile background, blur, darkness, and glow
+  // Apply CSS custom properties for theme, profile background, blur, darkness, glow, and light surface controls
   useEffect(() => {
-    const r = document.documentElement.style;
+    const html = document.documentElement;
+    const r = html.style;
     const P = state.prof;
-    const hex = P.glow || '#ffffff';
+    const hex = P.glow || (activeTheme === 'light' ? '#c8192e' : '#ffffff');
+    html.dataset.theme = activeTheme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+
     r.setProperty('--hero', `url("${import.meta.env.BASE_URL}hero-bg.jpg")`);
     const bg = view === 'cal' && state.cal.bgi ? state.cal.bgi : P.bg;
     if (bg) {
@@ -340,8 +372,77 @@ export default function App() {
       .join(',');
     r.setProperty('--glow', rgb);
     r.setProperty('--bb', `${(P.blur || 0) * 0.3}px`);
-    r.setProperty('--bk', String(Math.max(0.05, 1 - (P.dark ?? 50) / 100)));
-  }, [state.prof, state.cal.bgi, view]);
+
+    if (activeTheme === 'light') {
+      const darkLight = Math.max(0, Math.min(100, P.darkLight ?? 0));
+      let bkLight: number;
+      let opLight: number;
+      if (darkLight <= 50) {
+        const t = darkLight / 50;
+        bkLight = 1.32 - t * 0.32; // 1.32 at 0 -> 1.00 (Normal) at 50
+        opLight = 0.44 + t * 0.12;
+      } else {
+        const t = (darkLight - 50) / 50;
+        bkLight = 1.0 - t * 0.86; // 1.00 at 50 -> 0.14 (truly dark) at 100
+        opLight = 0.56 + t * 0.34;
+      }
+      r.setProperty('--bk-light', bkLight.toFixed(3));
+      r.setProperty('--bg-op-light', opLight.toFixed(3));
+      r.setProperty('--bk', bkLight.toFixed(3));
+
+      const lb = Math.max(0, Math.min(100, P.lightBright ?? 35));
+      const lg = Math.max(0, Math.min(100, P.lightGray ?? 60));
+      const bgL = Math.max(
+        68,
+        Math.min(
+          99,
+          79 + (lb / 100) * 20 - (lg / 100) * 4.5 + ((100 - lg) / 100) * 6,
+        ),
+      );
+      const sat = Math.round((lg / 100) * 22);
+      const pL = Math.min(100, bgL + 4);
+      const p2L = Math.min(100, bgL + 8);
+      const bdL = Math.max(48, bgL - 13);
+
+      const bgRgb = hslToRgbTuple(217, sat, bgL);
+      const pRgb = hslToRgbTuple(217, Math.max(0, sat - 2), pL);
+      const p2Rgb = hslToRgbTuple(217, Math.max(0, sat - 4), p2L);
+      const bdRgb = hslToRgbTuple(217, Math.min(28, Math.round(sat * 1.15)), bdL);
+
+      const bgHex = rgbTupleToHex(bgRgb);
+      r.setProperty('--bg', bgHex);
+      r.setProperty('--p', rgbTupleToHex(pRgb));
+      r.setProperty('--p2', rgbTupleToHex(p2Rgb));
+      r.setProperty('--bd', rgbTupleToHex(bdRgb));
+      r.setProperty('--lt-bg-rgb', bgRgb.join(','));
+      r.setProperty('--lt-p-rgb', pRgb.join(','));
+      if (metaTheme) metaTheme.setAttribute('content', bgHex);
+    } else {
+      r.removeProperty('--bg');
+      r.removeProperty('--p');
+      r.removeProperty('--p2');
+      r.removeProperty('--bd');
+      r.removeProperty('--lt-bg-rgb');
+      r.removeProperty('--lt-p-rgb');
+      r.removeProperty('--bk-light');
+      r.removeProperty('--bg-op-light');
+      r.setProperty('--bk', String(Math.max(0.05, 1 - (P.dark ?? 50) / 100)));
+      if (metaTheme) metaTheme.setAttribute('content', '#050507');
+    }
+  }, [state.prof, state.cal.bgi, view, activeTheme]);
+
+  // Lock background page scroll while mobile sidebar drawer is open
+  useEffect(() => {
+    if (!(isMobile && navOpen)) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.documentElement.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overscrollBehavior = prevOverscroll;
+    };
+  }, [isMobile, navOpen]);
 
   // Responsive check
   useEffect(() => {
@@ -351,8 +452,13 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Parallax scroll effect for #bg and #bg2 (transform-only for smooth GPU compositing)
+  // Parallax scroll effect for #bg and #bg2 (Desktop only — skipped on mobile for zero scroll lag)
   useEffect(() => {
+    if (isMobile) {
+      if (bgRef.current) bgRef.current.style.transform = '';
+      if (bg2Ref.current) bg2Ref.current.style.transform = '';
+      return;
+    }
     let raf = 0;
     const onScroll = () => {
       if (raf) return;
@@ -378,7 +484,7 @@ export default function App() {
       window.removeEventListener('scroll', onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [isMobile]);
 
   // Global timer tick
   useEffect(() => {
@@ -457,13 +563,24 @@ export default function App() {
   }, []);
 
   const handleSelectMode = (m: AppMode) => {
-    setSwitchOpen(false);
     setIntroState((prev) => ({
       key: prev.key + 1,
       force: true,
       pendingMode: m,
     }));
   };
+
+  const toggleTheme = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      theme: prev.theme === 'light' ? 'dark' : 'light',
+    }));
+  }, []);
+
+  const openMobileMenu = useCallback(() => {
+    navOpenedAtRef.current = Date.now();
+    setNavOpen(true);
+  }, []);
 
   const applyPendingMode = useCallback(() => {
     setIntroState((prev) => {
@@ -495,9 +612,20 @@ export default function App() {
     });
   }, []);
 
+  const noSubjects = hasNoSubjects(state);
+
+  useEffect(() => {
+    if (noSubjects && view === 'syl') {
+      setView('dash');
+    }
+  }, [noSubjects, view]);
+
   const activeModeDef =
     MODE_REGISTRY.find((m) => m.id === state.mode) || MODE_REGISTRY[0];
-  const navItems = activeModeDef.navViews
+  const resolvedNavIds = enforceNavViews(
+    state.customNavViews || activeModeDef.navViews,
+  ).filter((id) => !(noSubjects && id === 'syl'));
+  const navItems = resolvedNavIds
     .map((id) => {
       const base = BASE_NAV.find((x) => x.id === id);
       if (!base) return null;
@@ -506,6 +634,17 @@ export default function App() {
     })
     .filter((x): x is {id: ViewId; icon: string; label: string} => Boolean(x));
 
+  const currentNavMeta =
+    view === 'studio'
+      ? {icon: '✦', label: 'UnyZERO Studio'}
+      : navItems.find((x) => x.id === view) || {
+          icon: '🏠',
+          label: 'Dashboard',
+        };
+  const logoSrc = `${import.meta.env.BASE_URL}${
+    activeTheme === 'light' ? 'unyzero-logo-black.png' : 'unyzero-logo.png'
+  }`;
+
   const swElapsed = sw.base + (sw.run ? swNow - sw.st : 0);
 
   return (
@@ -513,92 +652,218 @@ export default function App() {
       <div id="bg" ref={bgRef} />
       <div id="bg2" ref={bg2Ref} />
 
-      <nav
-        className={`side${navOpen ? ' open' : ''}`}
-        id="nav"
-        aria-label="Primary Navigation"
-      >
-        <a
-          id="lg"
-          href="https://unyzero.github.io/"
-          target="_blank"
-          rel="noopener noreferrer"
-          title="UnyZERO Home"
-        >
-          <img src={`${import.meta.env.BASE_URL}unyzero-logo.png`} alt="UnyZERO" />
-        </a>
-        <b className="brand-title">UnyZERO Schedules</b>
-        <div className="conn-status" aria-live="polite">
-          <span className={`conn-dot ${isOnline ? 'on' : 'off'}`} />
-          <span>{isOnline ? 'Online' : 'Offline'}</span>
-        </div>
+      {(view !== 'studio' || isMobile) && (
+        <nav
+          ref={navElRef}
+          className={`side${navOpen ? ' open' : ''}`}
+          id="nav"
+          aria-label="Primary Navigation"
+          onTouchStart={(e) => {
+            if (!isMobile || !e.touches[0]) return;
+            navTouchStartRef.current = {
+              y: e.touches[0].clientY,
+              edge: null,
+            };
+          }}
+          onTouchMove={(e) => {
+            if (
+              !isMobile ||
+              !navOpen ||
+              !navTouchStartRef.current ||
+              !navElRef.current ||
+              !navSpringInnerRef.current ||
+              !e.touches[0]
+            ) {
+              return;
+            }
+            const navEl = navElRef.current;
+            const dy = e.touches[0].clientY - navTouchStartRef.current.y;
+            const atTop = navEl.scrollTop <= 1;
+            const atBottom =
+              navEl.scrollTop + navEl.clientHeight >= navEl.scrollHeight - 2;
 
-        {navItems.map((item, i) => (
-          <button
-            key={item.id}
-            type="button"
-            data-v={item.id}
-            className={`nb${view === item.id ? ' on' : ''}${
-              hoverNav === item.id ? ' hv' : ''
-            }`}
-            style={{'--i': i} as React.CSSProperties}
-            onClick={() => {
-              setView(item.id);
-              setNavOpen(false);
-            }}
-          >
-            <span>{item.icon}</span>
-            {item.label}
-          </button>
-        ))}
-      </nav>
+            if (atTop && dy > 4) {
+              const pull = Math.min(44, Math.pow(dy - 4, 0.72));
+              navSpringInnerRef.current.style.transition = 'none';
+              navSpringInnerRef.current.style.transform = `translate3d(0, ${pull}px, 0)`;
+              if (pull > 10 && navBoundHint !== 'top') setNavBoundHint('top');
+            } else if (atBottom && dy < -4) {
+              const pull = Math.min(48, Math.pow(Math.abs(dy) - 4, 0.72));
+              navSpringInnerRef.current.style.transition = 'none';
+              navSpringInnerRef.current.style.transform = `translate3d(0, -${pull}px, 0)`;
+              if (pull > 10 && navBoundHint !== 'bottom') setNavBoundHint('bottom');
+            } else {
+              if (navSpringInnerRef.current.style.transform) {
+                navSpringInnerRef.current.style.transform = '';
+              }
+              if (navBoundHint) setNavBoundHint(null);
+              navTouchStartRef.current.y = e.touches[0].clientY;
+            }
+          }}
+          onTouchEnd={() => {
+            navTouchStartRef.current = null;
+            if (navSpringInnerRef.current) {
+              navSpringInnerRef.current.style.transition =
+                'transform 0.36s cubic-bezier(0.22, 1.35, 0.36, 1)';
+              navSpringInnerRef.current.style.transform = 'translate3d(0, 0, 0)';
+            }
+            if (navBoundHint) {
+              window.setTimeout(() => setNavBoundHint(null), 320);
+            }
+          }}
+          onTouchCancel={() => {
+            navTouchStartRef.current = null;
+            if (navSpringInnerRef.current) {
+              navSpringInnerRef.current.style.transition =
+                'transform 0.3s cubic-bezier(0.22, 1.35, 0.36, 1)';
+              navSpringInnerRef.current.style.transform = 'translate3d(0, 0, 0)';
+            }
+            setNavBoundHint(null);
+          }}
+        >
+          <div ref={navSpringInnerRef} className="side-spring-inner">
+            <div className="side-head-row">
+              <a
+                id="lg"
+                href="https://unyzero.github.io/"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="UnyZERO Home"
+                onClick={(e) => {
+                  if (
+                    isMobile &&
+                    (!navOpen || Date.now() - navOpenedAtRef.current < 420)
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+              >
+                <img src={logoSrc} alt="UnyZERO" />
+              </a>
+              {isMobile && (
+                <button
+                  type="button"
+                  className="ic side-close-btn"
+                  aria-label="Close menu"
+                  onClick={() => setNavOpen(false)}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+            <b className="brand-title">UnyZERO Schedules</b>
+            <div className="conn-status" aria-live="polite">
+              <span className={`conn-dot ${isOnline ? 'on' : 'off'}`} />
+              <span>{isOnline ? 'Online' : 'Offline'}</span>
+            </div>
+
+            {navItems.map((item, i) => (
+              <button
+                key={item.id}
+                type="button"
+                data-v={item.id}
+                className={`nb${view === item.id ? ' on' : ''}${
+                  hoverNav === item.id ? ' hv' : ''
+                }`}
+                style={{'--i': i} as React.CSSProperties}
+                onClick={() => {
+                  setView(item.id);
+                  setNavOpen(false);
+                }}
+              >
+                <span>{item.icon}</span>
+                {item.label}
+              </button>
+            ))}
+
+            {isMobile && (
+              <div
+                className={`side-end-cap${navBoundHint === 'bottom' ? ' active' : ''}`}
+                aria-hidden="true"
+              >
+                {navBoundHint === 'bottom'
+                  ? '✦ මෙනුව මෙතැනින් අවසන් ✦'
+                  : '• UnyZERO Menu •'}
+              </div>
+            )}
+          </div>
+        </nav>
+      )}
 
       {navOpen && isMobile && (
         <div
-          className="fixed inset-0 z-30 bg-black/50"
+          className="fixed inset-0 z-50 bg-black/50"
           onClick={() => setNavOpen(false)}
         />
       )}
 
-      {isMobile && view !== 'dash' && (
-        <button
-          type="button"
-          className="hbtn hbtn-fixed"
-          aria-label="Open menu"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            setNavOpen(true);
-            mobileDragRef.current = {y: e.clientY, moved: false};
-          }}
-          onClick={() => setNavOpen(true)}
-        >
-          ☰
-        </button>
-      )}
-
-      <main id="app" key={view} className="an">
-        <div className="row sp">
-          {isMobile ? (
-            view === 'dash' ? (
-              <span />
-            ) : (
-              <div style={{height: 38}} aria-hidden="true" />
-            )
-          ) : (
-            <span />
-          )}
-          {isMobile ? (
-            <span />
-          ) : (
+      {isMobile && (
+        <header className="mob-topbar">
+          <button
+            type="button"
+            className="hbtn mob-menu-btn"
+            aria-label="Open menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              openMobileMenu();
+            }}
+          >
+            ☰
+          </button>
+          <div className="mob-topbar-title">
+            <span>{currentNavMeta.icon}</span>
+            <b>{currentNavMeta.label}</b>
+          </div>
+          <div className="mob-topbar-actions">
             <button
               type="button"
-              className="sw"
-              onClick={() => setSwitchOpen(true)}
+              className="mob-ic-btn"
+              onClick={toggleTheme}
+              aria-label="Toggle Light/Dark theme"
+              title="Dark / Light Theme"
             >
-              ⇄ Switch
+              {activeTheme === 'light' ? '🌙' : '☀'}
             </button>
-          )}
-        </div>
+            <button
+              type="button"
+              className="sw mob-studio-btn"
+              onClick={() =>
+                setView((prev) => (prev === 'studio' ? 'dash' : 'studio'))
+              }
+            >
+              {view === 'studio' ? '← App' : '✦ Studio'}
+            </button>
+          </div>
+        </header>
+      )}
+
+      <main
+        id="app"
+        key={view}
+        className={`an${view === 'studio' && !isMobile ? ' studio-main' : ''}`}
+      >
+        {!isMobile && view !== 'studio' && (
+          <div className="row sp topbar-desk">
+            <span />
+            <div className="row" style={{marginBottom: 0}}>
+              <button
+                type="button"
+                className="btn s"
+                onClick={toggleTheme}
+                title="Dark / Soft Silver-Mist Light මාරු කරන්න"
+              >
+                {activeTheme === 'light' ? '🌙 Dark Mode' : '☀ Silver Light'}
+              </button>
+              <button
+                type="button"
+                className="sw"
+                onClick={() => setView('studio')}
+              >
+                ✦ UnyZERO Studio
+              </button>
+            </div>
+          </div>
+        )}
 
         {view === 'dash' && (
           <DashboardView
@@ -624,14 +889,6 @@ export default function App() {
               }
             }}
             onNavigate={setView}
-            onQuickBackupExport={() => {
-              triggerJsonBackupDownload(state);
-              updateState((prev) => ({...prev, lb: Date.now()}));
-            }}
-            onOpenBackupReason={() => {
-              setScrollToBackupImportance(true);
-              setView('bak');
-            }}
             onQuickAddTask={(t) =>
               updateState((prev) => ({
                 ...prev,
@@ -705,7 +962,26 @@ export default function App() {
                 road: {...prev.road, [month]: text},
               }))
             }
-            onOpenMobileMenu={() => setNavOpen(true)}
+          />
+        )}
+
+        {view === 'studio' && (
+          <StudioView
+            state={state}
+            isMobile={isMobile}
+            activeNavItems={navItems}
+            onUpdateState={updateState}
+            onSelectPresetMode={handleSelectMode}
+            onLaunchView={(v) => setView(v)}
+            onToggleTheme={toggleTheme}
+            onQuickBackupExport={() => {
+              triggerJsonBackupDownload(state);
+              updateState((prev) => ({...prev, lb: Date.now()}));
+            }}
+            onOpenBackupReason={() => {
+              setScrollToBackupImportance(true);
+              setView('bak');
+            }}
           />
         )}
 
@@ -1399,24 +1675,23 @@ export default function App() {
         {view === 'prof' && (
           <ProfileView
             state={state}
-            onOpenSwitch={() => setSwitchOpen(true)}
-            onChangeStream={(sub: StudyStream) =>
-              updateState((prev) => ({...prev, sub}))
-            }
+            onOpenStudio={() => setView('studio')}
+            onToggleTheme={toggleTheme}
             onUpdateProfileState={updateState}
             onToggleWidget={toggleWidget}
+            onQuickBackupExport={() => {
+              triggerJsonBackupDownload(state);
+              updateState((prev) => ({...prev, lb: Date.now()}));
+            }}
+            onOpenBackupReason={() => {
+              setScrollToBackupImportance(true);
+              setView('bak');
+            }}
           />
         )}
 
         {view === 'contact' && <ContactView />}
       </main>
-
-      <ModeSwitchModal
-        open={switchOpen}
-        currentMode={state.mode}
-        onSelect={handleSelectMode}
-        onClose={() => setSwitchOpen(false)}
-      />
 
       <YouTubeMiniPlayer
         musicUrl={state.music}
@@ -1461,6 +1736,7 @@ export default function App() {
       <IntroOverlay
         triggerKey={introState.key}
         force={introState.force}
+        theme={activeTheme}
         onMidpoint={applyPendingMode}
         onComplete={() => {}}
       />
