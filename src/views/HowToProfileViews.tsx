@@ -344,7 +344,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         nextProf.exact = 1;
       } else {
         nextProf.exact = 0;
-        if (year) nextExam = `${year}-08-05`;
+        if (year) nextExam = `${year}-08-01`;
       }
       return {
         ...prev,
