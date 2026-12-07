@@ -18,7 +18,7 @@ import {
   WIDGET_LABELS,
 } from '../utils/storage';
 
-const HOWTO_VID = 'https://www.youtube.com/embed/RW7WQA69Ib0?si=C8dWZ8RFAOgEyDVd';
+const HOWTO_VID = 'https://www.youtube.com/embed/KJF20p87n1s?rel=0';
 
 interface HowToUseViewProps {
   mode: AppMode;

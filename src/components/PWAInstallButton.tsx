@@ -127,7 +127,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   එකේ open කර ඉහළ දකුණේ මෙනුව (⋮) → <b>Install app</b> හෝ{' '}
                   <b>Add to Home screen</b> තෝරන්න.
                   <br />• <b>PC (Chrome / Edge):</b> Address bar එකේ දකුණේ ඇති
-                  Install icon එක (⊕ / 🖥️) ඔබන්න.
+                  Install icon එක (⊕ / 🖥️) ඔබන්න — නැතහොත් Browser මෙනුව (⋮ / ⋯)
+                  → <b>Install UnyZERO Schedules</b> (හෝ <b>Apps → Install this site as an app</b>)
+                  තෝරන්න.
                   <br />• <b>iPhone / iPad (Safari):</b> Share (⬆️) →{' '}
                   <b>Add to Home Screen</b>.
                 </p>

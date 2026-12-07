@@ -15,7 +15,6 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
-          'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -24,7 +23,7 @@ export default defineConfig(() => {
           'hero-bg.jpg',
         ],
         manifest: {
-          id: './',
+          id: base,
           name: 'UnyZERO Schedules',
           short_name: 'UnyZERO',
           description:
@@ -32,8 +31,8 @@ export default defineConfig(() => {
           theme_color: '#050507',
           background_color: '#050507',
           display: 'standalone',
-          start_url: './',
-          scope: './',
+          start_url: base,
+          scope: base,
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -56,6 +55,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
           navigateFallback: 'index.html',
