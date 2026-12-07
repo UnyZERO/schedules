@@ -603,7 +603,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   prof: copy,
                   exam: isGoalOrPro
                     ? `${new Date().getFullYear()}-12-31`
-                    : '2027-08-02',
+                    : '2027-08-01',
                   et: '',
                 };
               });
